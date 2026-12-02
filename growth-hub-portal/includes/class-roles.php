@@ -65,8 +65,14 @@ class GH_Portal_Roles {
             $course_title = '';
             if ( function_exists( 'tutor_utils' ) ) {
                 $enrolled = tutor_utils()->get_enrolled_courses_by_user( $user_id );
-                if ( ! empty( $enrolled ) ) {
-                    $p = is_object( $enrolled[0] ) ? $enrolled[0] : get_post( $enrolled[0] );
+                if ( is_object( $enrolled ) && isset( $enrolled->posts ) ) {
+                    $enrolled = $enrolled->posts;
+                } elseif ( ! is_array( $enrolled ) && method_exists( tutor_utils(), 'get_enrolled_courses_ids_by_user' ) ) {
+                    $enrolled = tutor_utils()->get_enrolled_courses_ids_by_user( $user_id );
+                }
+                if ( ! empty( $enrolled ) && is_array( $enrolled ) ) {
+                    $first_item = reset( $enrolled );
+                    $p = is_object( $first_item ) ? $first_item : get_post( $first_item );
                     if ( $p ) {
                         $course_title = $p->post_title;
                         if ( ! $cohort ) {

@@ -3,7 +3,7 @@
  * Plugin Name: The Growth Hub Portal & Dashboard
  * Plugin URI: https://thegrowthhub.africa
  * Description: Custom responsive role-based dashboard for The Growth Hub (Students, Offline Learners, Mentors, and Admins) integrated with Tutor LMS.
- * Version: 1.1.3
+ * Version: 1.1.4
  * Author: Adeleye Shina
  * Text Domain: growth-hub
  */
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'GH_PORTAL_VERSION', '1.1.3' );
+define( 'GH_PORTAL_VERSION', '1.1.4' );
 define( 'GH_PORTAL_PATH', plugin_dir_path( __FILE__ ) );
 define( 'GH_PORTAL_URL', plugin_dir_url( __FILE__ ) );
 
@@ -58,6 +58,7 @@ if ( ! function_exists( 'gh_portal_dashboard_url' ) ) {
 require_once GH_PORTAL_PATH . 'includes/class-roles.php';
 require_once GH_PORTAL_PATH . 'includes/class-class-log.php';
 require_once GH_PORTAL_PATH . 'includes/class-checkin.php';
+require_once GH_PORTAL_PATH . 'includes/class-cache.php';
 
 final class Growth_Hub_Portal {
 
@@ -81,12 +82,22 @@ final class Growth_Hub_Portal {
         // Auth redirects: Login & Protected pages
         add_action( 'template_redirect', array( $this, 'handle_auth_redirects' ) );
 
-        // Force all login redirects (WordPress, Tutor LMS, WooCommerce) directly to Growth Hub Dashboard
-        add_filter( 'login_redirect', array( $this, 'custom_login_redirect' ), 999, 3 );
+        // Standalone check-in route: ensures /check-in/ always renders without 404
+        add_action( 'template_redirect', array( $this, 'handle_checkin_virtual_route' ), 1 );
+
+        // Frontend auth redirects: Tutor LMS & WooCommerce login and registration go directly to Growth Hub Dashboard
+        // Default WordPress core login_redirect is left untouched so /wp-admin & /wp-login.php work normally for admins
         add_filter( 'tutor_after_login_redirect_url', array( $this, 'custom_tutor_login_redirect' ), 999, 2 );
         add_filter( 'woocommerce_login_redirect', array( $this, 'custom_tutor_login_redirect' ), 999, 2 );
+        add_filter( 'tutor_student_registration_redirect_url', array( $this, 'custom_tutor_login_redirect' ), 999 );
+        add_filter( 'tutor_instructor_registration_redirect_url', array( $this, 'custom_tutor_login_redirect' ), 999 );
+        add_filter( 'woocommerce_registration_redirect', array( $this, 'custom_tutor_login_redirect' ), 999 );
         add_filter( 'tutor_dashboard_url', array( $this, 'filter_tutor_dashboard_url' ), 999 );
         add_filter( 'show_admin_bar', array( $this, 'control_admin_bar' ), 999 );
+
+        // Post-purchase redirect: Redirect student directly to Growth Hub Dashboard after purchasing
+        add_filter( 'woocommerce_get_return_url', array( $this, 'custom_order_return_url' ), 9999, 2 );
+        add_action( 'woocommerce_thankyou', array( $this, 'custom_order_thankyou_redirect' ), 1 );
 
         // Register custom endpoints in Tutor LMS
         add_filter( 'tutor_dashboard/nav_items', array( $this, 'register_tutor_nav_items' ), 50 );
@@ -114,6 +125,9 @@ final class Growth_Hub_Portal {
         add_shortcode( 'growth_hub_my_certificates', array( $this, 'render_certificates_shortcode' ) );
         add_shortcode( 'growth_hub_earnings', array( $this, 'render_earnings_shortcode' ) );
         add_shortcode( 'growth_hub_earning', array( $this, 'render_earnings_shortcode' ) );
+        add_shortcode( 'growth_hub_student_dashboard', array( $this, 'render_student_dashboard_shortcode' ) );
+        add_shortcode( 'growth_hub_student_payments', array( $this, 'render_student_payments_shortcode' ) );
+        add_shortcode( 'growth_hub_payments', array( $this, 'render_student_payments_shortcode' ) );
 
         // Live Classes AJAX handlers
         add_action( 'wp_ajax_gh_save_live_class', array( $this, 'handle_save_live_class_ajax' ) );
@@ -132,55 +146,121 @@ final class Growth_Hub_Portal {
         add_action( 'wp_ajax_gh_submit_concern_report', array( $this, 'handle_concern_report_ajax' ) );
     }
 
-    public function enqueue_assets() {
-        // Only load on dashboard pages or shortcode page
-        if ( is_page() || ( function_exists( 'tutor_utils' ) && tutor_utils()->is_tutor_dashboard() ) ) {
-            // Google Fonts: Poppins (headings) and Lato (body)
-            wp_enqueue_style(
-                'gh-google-fonts',
-                'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,300;0,400;0,700;0,900;1,400&family=Poppins:wght@500;600;700;800&display=swap',
-                array(),
-                null
-            );
+    /**
+     * Register portal styles and scripts so they can be enqueued conditionally
+     * on portal pages without leaking onto public marketing pages.
+     */
+    private function register_portal_assets() {
+        if ( wp_style_is( 'gh-portal-dashboard', 'registered' ) ) {
+            return;
+        }
 
-            // Dashboard Master CSS
-            wp_enqueue_style(
+        // Google Fonts: Poppins (headings) and Lato (body)
+        wp_register_style(
+            'gh-google-fonts',
+            'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,300;0,400;0,700;0,900;1,400&family=Poppins:wght@500;600;700;800&display=swap',
+            array(),
+            null
+        );
+
+        // Dashboard Master CSS
+        wp_register_style(
+            'gh-portal-dashboard',
+            GH_PORTAL_URL . 'assets/css/dashboard.css',
+            array( 'gh-google-fonts' ),
+            GH_PORTAL_VERSION
+        );
+
+        // Class Log Specific CSS
+        wp_register_style(
+            'gh-portal-class-log',
+            GH_PORTAL_URL . 'assets/css/class-log.css',
+            array( 'gh-portal-dashboard' ),
+            GH_PORTAL_VERSION
+        );
+
+        // Dashboard Master JS
+        wp_register_script(
+            'gh-portal-dashboard-js',
+            GH_PORTAL_URL . 'assets/js/dashboard.js',
+            array( 'jquery' ),
+            GH_PORTAL_VERSION,
+            true
+        );
+
+        // Class Log JS
+        wp_register_script(
+            'gh-portal-class-log-js',
+            GH_PORTAL_URL . 'assets/js/class-log.js',
+            array( 'jquery', 'gh-portal-dashboard-js' ),
+            GH_PORTAL_VERSION,
+            true
+        );
+
+        wp_localize_script( 'gh-portal-dashboard-js', 'ghPortalData', array(
+            'ajax_url' => admin_url( 'admin-ajax.php' ),
+            'nonce'    => wp_create_nonce( 'gh_portal_nonce' ),
+        ) );
+    }
+
+    /**
+     * Enqueue registered portal assets.
+     *
+     * @param bool $unlock_page_scroll Whether to restore desktop document scrolling
+     *                                 for standalone shortcodes or builder previews
+     *                                 outside the full .gh-portal-wrapper shell.
+     */
+    private function enqueue_portal_assets( $unlock_page_scroll = false ) {
+        static $scroll_unlocked = false;
+
+        $this->register_portal_assets();
+
+        wp_enqueue_style( 'gh-google-fonts' );
+        wp_enqueue_style( 'gh-portal-dashboard' );
+        wp_enqueue_style( 'gh-portal-class-log' );
+        wp_enqueue_script( 'gh-portal-dashboard-js' );
+        wp_enqueue_script( 'gh-portal-class-log-js' );
+
+        if ( $unlock_page_scroll && ! $scroll_unlocked ) {
+            $scroll_unlocked = true;
+            wp_add_inline_style(
                 'gh-portal-dashboard',
-                GH_PORTAL_URL . 'assets/css/dashboard.css',
-                array( 'gh-google-fonts' ),
-                GH_PORTAL_VERSION
+                '@media (min-width: 1025px) { html, html body { height: auto !important; overflow: visible !important; } }'
             );
+        }
+    }
 
-            // Class Log Specific CSS
-            wp_enqueue_style(
-                'gh-portal-class-log',
-                GH_PORTAL_URL . 'assets/css/class-log.css',
-                array( 'gh-portal-dashboard' ),
-                GH_PORTAL_VERSION
-            );
+    /**
+     * Detect Elementor editor or preview requests where fixed 100vh viewport locks break scrolling.
+     *
+     * @return bool
+     */
+    private function is_elementor_editor_or_preview() {
+        if ( isset( $_GET['elementor-preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            return true;
+        }
+        if ( class_exists( '\Elementor\Plugin' ) && isset( \Elementor\Plugin::$instance ) ) {
+            $elementor = \Elementor\Plugin::$instance;
+            if ( isset( $elementor->editor ) && method_exists( $elementor->editor, 'is_edit_mode' ) && $elementor->editor->is_edit_mode() ) {
+                return true;
+            }
+            if ( isset( $elementor->preview ) && method_exists( $elementor->preview, 'is_preview_mode' ) && $elementor->preview->is_preview_mode() ) {
+                return true;
+            }
+        }
+        return false;
+    }
 
-            // Dashboard Master JS
-            wp_enqueue_script(
-                'gh-portal-dashboard-js',
-                GH_PORTAL_URL . 'assets/js/dashboard.js',
-                array( 'jquery' ),
-                GH_PORTAL_VERSION,
-                true
-            );
+    public function enqueue_assets() {
+        $is_builder_preview = $this->is_elementor_editor_or_preview();
 
-            // Class Log JS
-            wp_enqueue_script(
-                'gh-portal-class-log-js',
-                GH_PORTAL_URL . 'assets/js/class-log.js',
-                array( 'jquery', 'gh-portal-dashboard-js' ),
-                GH_PORTAL_VERSION,
-                true
-            );
+        if ( $this->is_dashboard_request() ) {
+            $this->enqueue_portal_assets( $is_builder_preview );
+            return;
+        }
 
-            wp_localize_script( 'gh-portal-dashboard-js', 'ghPortalData', array(
-                'ajax_url' => admin_url( 'admin-ajax.php' ),
-                'nonce'    => wp_create_nonce( 'gh_portal_nonce' ),
-            ) );
+        if ( $this->is_standalone_portal_shortcode_page() ) {
+            $this->enqueue_portal_assets( true );
         }
     }
 
@@ -330,13 +410,23 @@ final class Growth_Hub_Portal {
             return GH_PORTAL_PATH . 'templates/tutor/my-courses.php';
         }
         if ( 'my-certificates' === $endpoint || 'certificates' === $endpoint ) {
+            $u_id = get_current_user_id();
+            if ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $u_id ) ) ) {
+                return GH_PORTAL_PATH . 'templates/student/my-certificates.php';
+            }
             return GH_PORTAL_PATH . 'templates/tutor/my-certificates.php';
+        }
+        if ( 'talent-profile' === $endpoint || 'talent_profile' === $endpoint ) {
+            return GH_PORTAL_PATH . 'templates/student/talent-profile.php';
         }
         if ( 'analytics' === $endpoint ) {
             return GH_PORTAL_PATH . 'templates/tutor/analytics.php';
         }
         if ( 'earning' === $endpoint || 'earnings' === $endpoint ) {
             return GH_PORTAL_PATH . 'templates/tutor/earnings.php';
+        }
+        if ( 'purchase_history' === $endpoint || 'purchase-history' === $endpoint || 'student-payments' === $endpoint || ( 'payments' === $endpoint && ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( get_current_user_id() ) ) ) ) ) {
+            return GH_PORTAL_PATH . 'templates/student/payments.php';
         }
         if ( 'check-in' === $endpoint || 'checkin' === $endpoint ) {
             return GH_PORTAL_PATH . 'templates/learner/checkin.php';
@@ -364,6 +454,66 @@ final class Growth_Hub_Portal {
         return $show;
     }
 
+    /**
+     * Check whether the current queried post contains any of the specified shortcodes
+     * in standard post content or Elementor layout meta.
+     *
+     * @param string[] $tags Shortcode tags to search for.
+     * @return bool
+     */
+    private function has_shortcode_in_post( array $tags ) {
+        global $post;
+        $current_post = is_a( $post, 'WP_Post' ) ? $post : get_queried_object();
+        if ( ! is_a( $current_post, 'WP_Post' ) ) {
+            return false;
+        }
+
+        $elementor_data = get_post_meta( $current_post->ID, '_elementor_data', true );
+        $elementor_raw  = is_string( $elementor_data ) ? $elementor_data : ( ! empty( $elementor_data ) ? wp_json_encode( $elementor_data ) : '' );
+
+        foreach ( $tags as $tag ) {
+            if ( has_shortcode( $current_post->post_content, $tag ) ) {
+                return true;
+            }
+            if ( is_string( $elementor_raw ) && '' !== $elementor_raw && 1 === preg_match( '/\[' . preg_quote( $tag, '/' ) . '(?:\s|\])/', $elementor_raw ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Detect pages embedding a standalone Growth Hub sub-shortcode (without the full portal shell).
+     *
+     * @return bool
+     */
+    private function is_standalone_portal_shortcode_page() {
+        if ( is_admin() ) {
+            return false;
+        }
+
+        return $this->has_shortcode_in_post( array(
+            'growth_hub_cohort_delivery',
+            'growth_hub_student_checkin',
+            'growth_hub_weekly_report',
+            'growth_hub_concern_report',
+            'growth_hub_live_classes',
+            'growth_hub_announcements',
+            'growth_hub_discussions',
+            'growth_hub_grading',
+            'growth_hub_mentees',
+            'growth_hub_my_courses',
+            'growth_hub_certificates',
+            'growth_hub_my_certificates',
+            'growth_hub_earnings',
+            'growth_hub_earning',
+            'growth_hub_student_dashboard',
+            'growth_hub_student_payments',
+            'growth_hub_payments',
+        ) );
+    }
+
     public function is_dashboard_request() {
         if ( is_admin() ) {
             return false;
@@ -374,12 +524,12 @@ final class Growth_Hub_Portal {
         if ( function_exists( 'tutor_utils' ) && tutor_utils()->is_tutor_dashboard() ) {
             return true;
         }
-        $uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-        if ( false !== strpos( $uri, '/dashboard' ) || false !== strpos( $uri, '/my-courses' ) ) {
+        $uri  = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+        $path = $uri ? wp_parse_url( $uri, PHP_URL_PATH ) : '';
+        if ( is_string( $path ) && 1 === preg_match( '~/(dashboard|my-courses)(/|$)~i', $path ) ) {
             return true;
         }
-        global $post;
-        if ( is_a( $post, 'WP_Post' ) && ( has_shortcode( $post->post_content, 'growth_hub_dashboard' ) || has_shortcode( $post->post_content, 'tutor_dashboard' ) ) ) {
+        if ( $this->has_shortcode_in_post( array( 'growth_hub_dashboard', 'tutor_dashboard' ) ) ) {
             return true;
         }
         return false;
@@ -393,13 +543,11 @@ final class Growth_Hub_Portal {
     }
 
     /**
-     * Redirect users to the Growth Hub Dashboard upon login (WordPress Core)
+     * Fallback login redirect if ever invoked: Never redirects administrators away from /wp-admin
      */
     public function custom_login_redirect( $redirect_to, $requested_redirect_to, $user ) {
-        if ( is_a( $user, 'WP_User' ) && in_array( 'administrator', (array) $user->roles, true ) ) {
-            if ( ! empty( $requested_redirect_to ) && false !== strpos( $requested_redirect_to, 'wp-admin' ) ) {
-                return $requested_redirect_to;
-            }
+        if ( is_a( $user, 'WP_User' ) && ( in_array( 'administrator', (array) $user->roles, true ) || user_can( $user, 'manage_options' ) ) ) {
+            return ! empty( $requested_redirect_to ) ? $requested_redirect_to : admin_url();
         }
         if ( ! empty( $requested_redirect_to ) && false === strpos( $requested_redirect_to, 'wp-login' ) && false === strpos( $requested_redirect_to, 'my-courses' ) && false === strpos( $requested_redirect_to, 'login' ) ) {
             return $requested_redirect_to;
@@ -408,10 +556,30 @@ final class Growth_Hub_Portal {
     }
 
     /**
-     * Tutor LMS & WooCommerce login redirect filter
+     * Tutor LMS & WooCommerce frontend login/registration redirect filter
      */
     public function custom_tutor_login_redirect( $redirect_to, $user = null ) {
         return gh_portal_dashboard_url();
+    }
+
+    /**
+     * Post-purchase redirect: Return URL for WooCommerce payment gateways
+     */
+    public function custom_order_return_url( $return_url, $order = null ) {
+        return gh_portal_dashboard_url( 'my-courses' );
+    }
+
+    /**
+     * Post-purchase redirect: Intercept WooCommerce thank you page (before Tutor LMS)
+     * and redirect the student directly to the Growth Hub Dashboard (My Courses tab)
+     */
+    public function custom_order_thankyou_redirect( $order_id ) {
+        if ( ! $order_id ) {
+            return;
+        }
+        $target_url = gh_portal_dashboard_url( 'my-courses' );
+        wp_safe_redirect( $target_url );
+        exit;
     }
 
     /**
@@ -469,6 +637,44 @@ final class Growth_Hub_Portal {
     }
 
     /**
+     * Standalone /check-in/ route for QR and live classroom attendance
+     */
+    public function handle_checkin_virtual_route() {
+        $request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+        $path = trim( (string) wp_parse_url( $request_uri, PHP_URL_PATH ), '/' );
+
+        if ( 'check-in' === $path || 'checkin' === $path || is_page( array( 'check-in', 'checkin' ) ) ) {
+            global $wp_query;
+            if ( $wp_query ) {
+                $wp_query->is_404 = false;
+                $wp_query->is_page = true;
+            }
+            status_header( 200 );
+
+            get_header();
+            ?>
+            <style>
+                .gh-checkin-standalone-canvas {
+                    width: 100%;
+                    min-height: 80vh;
+                    background: #FAF9FE;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 40px 16px;
+                    box-sizing: border-box;
+                }
+            </style>
+            <div class="gh-checkin-standalone-canvas">
+                <?php include GH_PORTAL_PATH . 'templates/learner/checkin.php'; ?>
+            </div>
+            <?php
+            get_footer();
+            exit;
+        }
+    }
+
+    /**
      * Ensure user is logged in for shortcode renderings.
      * Redirects immediately if headers not yet sent, or injects a seamless client-side redirect.
      */
@@ -492,59 +698,54 @@ final class Growth_Hub_Portal {
     }
 
     /**
-     * Standalone shortcode [growth_hub_dashboard]
+     * Render a gated portal template for a shortcode and ensure its assets are enqueued.
+     *
+     * @param string $template_rel_path Relative path inside plugin directory.
+     * @param bool   $unlock_page_scroll Whether to restore desktop document scrolling.
+     * @return string
      */
-    public function render_dashboard_shortcode( $atts ) {
+    private function render_portal_template_shortcode( $template_rel_path, $unlock_page_scroll = true ) {
         $auth_check = $this->ensure_user_logged_in();
         if ( true !== $auth_check ) {
             return $auth_check;
         }
 
+        $this->enqueue_portal_assets( $unlock_page_scroll );
+
         ob_start();
-        include GH_PORTAL_PATH . 'templates/dashboard-shell.php';
+        include GH_PORTAL_PATH . $template_rel_path;
         return ob_get_clean();
+    }
+
+    /**
+     * Standalone shortcode [growth_hub_dashboard]
+     */
+    public function render_dashboard_shortcode( $atts ) {
+        return $this->render_portal_template_shortcode(
+            'templates/dashboard-shell.php',
+            $this->is_elementor_editor_or_preview()
+        );
     }
 
     /**
      * Standalone shortcode [growth_hub_cohort_delivery]
      */
     public function render_cohort_delivery_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/manager/cohort-delivery.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/manager/cohort-delivery.php', true );
     }
 
     /**
      * Standalone shortcode [growth_hub_student_checkin]
      */
     public function render_student_checkin_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/student/weekly-checkin.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/student/weekly-checkin.php', true );
     }
 
     /**
      * Standalone shortcode [growth_hub_weekly_report]
      */
     public function render_weekly_report_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/weekly-report.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/weekly-report.php', true );
     }
 
     /**
@@ -616,28 +817,14 @@ final class Growth_Hub_Portal {
      * Standalone shortcode [growth_hub_concern_report]
      */
     public function render_concern_report_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/concern-report.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/concern-report.php', true );
     }
 
     /**
      * AJAX handler for Concern Report (Build 8)
      */
     public function render_live_classes_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/live-classes.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/live-classes.php', true );
     }
 
     public function handle_save_live_class_ajax() {
@@ -677,14 +864,7 @@ final class Growth_Hub_Portal {
     }
 
     public function render_announcements_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/announcements.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/announcements.php', true );
     }
 
     public function handle_save_announcement_ajax() {
@@ -760,14 +940,7 @@ final class Growth_Hub_Portal {
     }
 
     public function render_discussions_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/discussions.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/discussions.php', true );
     }
 
     public function handle_submit_qa_reply_ajax() {
@@ -853,14 +1026,7 @@ final class Growth_Hub_Portal {
     }
 
     public function render_grading_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/grading.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/grading.php', true );
     }
 
     public function handle_submit_grade_ajax() {
@@ -924,47 +1090,27 @@ final class Growth_Hub_Portal {
 
 
     public function render_mentees_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/mentees.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/mentees.php', true );
     }
 
     public function render_my_courses_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/my-courses.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/my-courses.php', true );
     }
 
     public function render_certificates_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
-
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/my-certificates.php';
-        return ob_get_clean();
+        return $this->render_portal_template_shortcode( 'templates/tutor/my-certificates.php', true );
     }
 
     public function render_earnings_shortcode( $atts ) {
-        $auth_check = $this->ensure_user_logged_in();
-        if ( true !== $auth_check ) {
-            return $auth_check;
-        }
+        return $this->render_portal_template_shortcode( 'templates/tutor/earnings.php', true );
+    }
 
-        ob_start();
-        include GH_PORTAL_PATH . 'templates/tutor/earnings.php';
-        return ob_get_clean();
+    public function render_student_dashboard_shortcode( $atts ) {
+        return $this->render_portal_template_shortcode( 'templates/student/dashboard.php', true );
+    }
+
+    public function render_student_payments_shortcode( $atts ) {
+        return $this->render_portal_template_shortcode( 'templates/student/payments.php', true );
     }
 
 } // End Class Growth_Hub_Portal

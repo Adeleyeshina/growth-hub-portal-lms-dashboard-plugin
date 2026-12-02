@@ -40,7 +40,7 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
         $courses = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'orderby'        => 'title',
             'order'          => 'ASC',
         ) );

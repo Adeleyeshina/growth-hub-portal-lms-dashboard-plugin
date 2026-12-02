@@ -28,14 +28,14 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
     $courses = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => 'publish',
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'author'         => $user_id,
     ) );
     if ( empty( $courses ) ) {
         $courses = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
         ) );
     }
 }
@@ -55,7 +55,7 @@ $saved_announcements = array();
 $tutor_ann = get_posts( array(
     'post_type'      => 'tutor_announcements',
     'post_status'    => 'publish',
-    'posts_per_page' => -1,
+    'posts_per_page' => 100,
     'author'         => $user_id,
     'orderby'        => 'date',
     'order'          => 'DESC',
@@ -369,6 +369,9 @@ $dash_url = function_exists( 'gh_portal_dashboard_url' ) ? gh_portal_dashboard_u
     padding: 20px;
     box-sizing: border-box;
 }
+.gh-modal-overlay.active {
+    display: flex !important;
+}
 
 .gh-modal-box {
     background: #FFFFFF;
@@ -623,7 +626,7 @@ $dash_url = function_exists( 'gh_portal_dashboard_url' ) ? gh_portal_dashboard_u
 </div>
 
 <!-- Modal: New Announcement -->
-<div class="gh-modal-overlay" id="ghAnnounceModal">
+<div class="gh-modal-overlay" id="ghAnnounceModal" onclick="if(event.target===this) ghCloseAnnounceModal();">
     <div class="gh-modal-box">
         <div class="gh-modal-header">
             <h2><?php esc_html_e( 'Broadcast New Announcement', 'growth-hub' ); ?></h2>
@@ -657,6 +660,7 @@ $dash_url = function_exists( 'gh_portal_dashboard_url' ) ? gh_portal_dashboard_u
             </div>
 
             <div class="gh-modal-footer">
+                <button type="button" class="gh-btn-modal-cancel" onclick="ghCloseAnnounceModal()"><?php esc_html_e( 'Cancel', 'growth-hub' ); ?></button>
                 <button type="submit" class="gh-btn-announce-main">
                     <?php esc_html_e( 'Publish Announcement', 'growth-hub' ); ?>
                 </button>
@@ -668,12 +672,18 @@ $dash_url = function_exists( 'gh_portal_dashboard_url' ) ? gh_portal_dashboard_u
 <script>
 function ghOpenAnnounceModal() {
     var modal = document.getElementById('ghAnnounceModal');
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+        modal.classList.add('active');
+        modal.style.setProperty('display', 'flex', 'important');
+    }
 }
 
 function ghCloseAnnounceModal() {
     var modal = document.getElementById('ghAnnounceModal');
-    if (modal) modal.style.display = 'none';
+    if (modal) {
+        modal.classList.remove('active');
+        modal.style.setProperty('display', 'none', 'important');
+    }
 }
 
 function ghSaveAnnouncement(e) {
@@ -698,54 +708,66 @@ function ghSaveAnnouncement(e) {
     stored.unshift(newAnn);
     localStorage.setItem('gh_announcements', JSON.stringify(stored));
 
-    // Also persist via WordPress AJAX if ajaxurl is defined
-    if (typeof ajaxurl !== 'undefined') {
-        var fd = new FormData();
-        fd.append('action', 'gh_save_announcement');
-        fd.append('ann_data', JSON.stringify(newAnn));
-        fetch(ajaxurl, { method: 'POST', body: fd });
-    }
-
-    if (typeof ghToast === 'function') {
-        ghToast('Announcement published successfully!');
-    }
-    ghCloseAnnounceModal();
-    setTimeout(function() { window.location.reload(); }, 600);
+    // Also persist via WordPress AJAX
+    var ajaxEndpoint = (typeof ghPortalData !== 'undefined' && ghPortalData.ajax_url) ? ghPortalData.ajax_url : (typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>');
+    var fd = new FormData();
+    fd.append('action', 'gh_save_announcement');
+    fd.append('ann_data', JSON.stringify(newAnn));
+    fetch(ajaxEndpoint, { method: 'POST', body: fd }).then(function() {
+        if (typeof ghToast === 'function') {
+            ghToast('Announcement published successfully!');
+        }
+        ghCloseAnnounceModal();
+        setTimeout(function() { window.location.reload(); }, 600);
+    }).catch(function() {
+        if (typeof ghToast === 'function') {
+            ghToast('Announcement published successfully!');
+        }
+        ghCloseAnnounceModal();
+        setTimeout(function() { window.location.reload(); }, 600);
+    });
 }
 
 function ghDeleteAnnouncement(id) {
+    var doDelete = function() {
+        var card = document.getElementById('ann_card_' + id);
+        if (card) {
+            card.style.opacity = '0.3';
+            card.style.pointerEvents = 'none';
+        }
+
+        var stored = JSON.parse(localStorage.getItem('gh_announcements') || '[]');
+        stored = stored.filter(function(a) { return a.id !== id; });
+        localStorage.setItem('gh_announcements', JSON.stringify(stored));
+
+        var ajaxEndpoint = (typeof ghPortalData !== 'undefined' && ghPortalData.ajax_url) ? ghPortalData.ajax_url : (typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>');
+        var fd = new FormData();
+        fd.append('action', 'gh_delete_announcement');
+        fd.append('ann_id', id);
+        fetch(ajaxEndpoint, { method: 'POST', body: fd });
+
+        setTimeout(function() {
+            if (card) card.remove();
+            if (typeof ghToast === 'function') {
+                ghToast('Announcement deleted', 'info');
+            }
+            var remaining = document.querySelectorAll('.gh-ann-card');
+            if (!remaining || remaining.length === 0) {
+                setTimeout(function() { window.location.reload(); }, 400);
+            }
+        }, 300);
+    };
+
     if (typeof ghConfirm === 'function') {
         ghConfirm(
             'Delete Announcement?',
             'Are you sure you want to remove this announcement? Mentees will no longer be able to view it.',
-            function() {
-                var card = document.getElementById('ann_card_' + id);
-                if (card) {
-                    card.style.opacity = '0.3';
-                    card.style.pointerEvents = 'none';
-                }
-
-                var stored = JSON.parse(localStorage.getItem('gh_announcements') || '[]');
-                stored = stored.filter(function(a) { return a.id !== id; });
-                localStorage.setItem('gh_announcements', JSON.stringify(stored));
-
-                if (typeof ajaxurl !== 'undefined') {
-                    var fd = new FormData();
-                    fd.append('action', 'gh_delete_announcement');
-                    fd.append('ann_id', id);
-                    fetch(ajaxurl, { method: 'POST', body: fd });
-                }
-
-                setTimeout(function() {
-                    if (card) card.remove();
-                    if (typeof ghToast === 'function') {
-                        ghToast('Announcement deleted', 'info');
-                    }
-                }, 300);
-            },
+            doDelete,
             'Delete',
             true
         );
+    } else if (confirm('Are you sure you want to remove this announcement? Mentees will no longer be able to view it.')) {
+        doDelete();
     }
 }
 </script>

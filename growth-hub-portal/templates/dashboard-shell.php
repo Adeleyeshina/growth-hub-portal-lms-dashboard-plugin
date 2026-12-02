@@ -46,8 +46,12 @@ if ( function_exists( 'show_admin_bar' ) ) {
 
             if ( 'cohort-delivery' === $endpoint || 'cohort_delivery' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/manager/cohort-delivery.php';
-            } elseif ( 'weekly-check-in' === $endpoint || 'weekly-checkin' === $endpoint ) {
-                include GH_PORTAL_PATH . 'templates/student/weekly-checkin.php';
+            } elseif ( 'weekly-check-in' === $endpoint || 'weekly-checkin' === $endpoint || 'check-in' === $endpoint || 'checkin' === $endpoint ) {
+                if ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) {
+                    include GH_PORTAL_PATH . 'templates/student/weekly-checkin.php';
+                } else {
+                    include GH_PORTAL_PATH . 'templates/learner/checkin.php';
+                }
             } elseif ( 'weekly-report' === $endpoint || 'weekly_report' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/tutor/weekly-report.php';
             } elseif ( 'concern-report' === $endpoint || 'report-concern' === $endpoint ) {
@@ -61,24 +65,38 @@ if ( function_exists( 'show_admin_bar' ) ) {
             } elseif ( 'question-answer' === $endpoint || 'discussions' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/tutor/discussions.php';
             } elseif ( 'grading' === $endpoint || 'grades' === $endpoint || 'assignments' === $endpoint ) {
-                include GH_PORTAL_PATH . 'templates/tutor/grading.php';
+                if ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) {
+                    include GH_PORTAL_PATH . 'templates/student/assignments.php';
+                } else {
+                    include GH_PORTAL_PATH . 'templates/tutor/grading.php';
+                }
             } elseif ( 'mentees' === $endpoint || 'students' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/tutor/mentees.php';
             } elseif ( 'my-courses' === $endpoint || 'my_courses' === $endpoint || 'courses' === $endpoint ) {
-                include GH_PORTAL_PATH . 'templates/tutor/my-courses.php';
+                if ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) {
+                    include GH_PORTAL_PATH . 'templates/student/my-courses.php';
+                } else {
+                    include GH_PORTAL_PATH . 'templates/tutor/my-courses.php';
+                }
             } elseif ( 'my-certificates' === $endpoint || 'certificates' === $endpoint ) {
-                include GH_PORTAL_PATH . 'templates/tutor/my-certificates.php';
+                if ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) {
+                    include GH_PORTAL_PATH . 'templates/student/my-certificates.php';
+                } else {
+                    include GH_PORTAL_PATH . 'templates/tutor/my-certificates.php';
+                }
+            } elseif ( 'talent-profile' === $endpoint || 'talent_profile' === $endpoint ) {
+                include GH_PORTAL_PATH . 'templates/student/talent-profile.php';
             } elseif ( 'analytics' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/tutor/analytics.php';
             } elseif ( 'earning' === $endpoint || 'earnings' === $endpoint ) {
                 include GH_PORTAL_PATH . 'templates/tutor/earnings.php';
-            } elseif ( 'check-in' === $endpoint || 'checkin' === $endpoint ) {
-                include GH_PORTAL_PATH . 'templates/learner/checkin.php';
-            } elseif ( 'index' === $endpoint || empty( $endpoint ) || 'overview' === $endpoint || 'dashboard' === $endpoint ) {
+            } elseif ( 'purchase_history' === $endpoint || 'purchase-history' === $endpoint || 'student-payments' === $endpoint || ( 'payments' === $endpoint && ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( empty( $is_manager_view ) && ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) ) ) {
+                include GH_PORTAL_PATH . 'templates/student/payments.php';
+            } elseif ( 'index' === $endpoint || empty( $endpoint ) || 'overview' === $endpoint || 'dashboard' === $endpoint || 'student-dashboard' === $endpoint ) {
                 if ( isset( $_GET['view'] ) && ( 'manager' === $_GET['view'] || 'ops' === $_GET['view'] ) ) {
                     include GH_PORTAL_PATH . 'templates/manager/cohort-delivery.php';
-                } elseif ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) {
-                    include GH_PORTAL_PATH . 'templates/student/weekly-checkin.php';
+                } elseif ( ( isset( $_GET['view'] ) && 'student' === $_GET['view'] ) || ( ! current_user_can( 'administrator' ) && ! GH_Portal_Roles::is_tutor( $user_id ) ) ) {
+                    include GH_PORTAL_PATH . 'templates/student/dashboard.php';
                 } else {
                     include GH_PORTAL_PATH . 'templates/tutor/overview.php';
                 }

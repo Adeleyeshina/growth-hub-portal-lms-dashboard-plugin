@@ -14,8 +14,10 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-$class_id = isset( $_GET['class_id'] ) ? absint( $_GET['class_id'] ) : 0;
-$user_id  = get_current_user_id();
+$class_id     = isset( $_GET['class_id'] ) ? absint( $_GET['class_id'] ) : 0;
+$user_id      = get_current_user_id();
+$course_id    = 0;
+$course_title = __( 'Course', 'growth-hub' );
 
 // If class_id is not specified in URL, dynamically resolve to the latest logged class
 if ( ! $class_id ) {
@@ -38,40 +40,77 @@ $class_mode    = isset( $_GET['mode'] ) && 'virtual' === $_GET['mode'] ? 'virtua
 
 if ( $class_id ) {
     $class_post = get_post( $class_id );
-    if ( $class_post && 'gh_class_log' === $class_post->post_type ) {
-        $course_id = get_post_meta( $class_id, '_gh_course_id', true );
-        $course_obj = $course_id ? get_post( $course_id ) : null;
-        $course_title = $course_obj ? $course_obj->post_title : 'Course';
-        $short_course = strlen( $course_title ) > 15 ? substr( $course_title, 0, 14 ) . '...' : $course_title;
+    if ( $class_post ) {
+        if ( 'gh_class_log' === $class_post->post_type ) {
+            $course_id = get_post_meta( $class_id, '_gh_course_id', true );
+            $course_obj = $course_id ? get_post( $course_id ) : null;
+            $course_title = $course_obj ? $course_obj->post_title : 'Course';
+            $short_course = strlen( $course_title ) > 15 ? substr( $course_title, 0, 14 ) . '...' : $course_title;
 
-        $week_num = get_post_meta( $class_id, '_gh_week_number', true );
-        if ( preg_match( '/\b(\d+)\b/', $week_num, $m ) ) {
-            $week_label = 'Wk ' . $m[1];
-        } else {
-            $week_label = $week_num ? $week_num : 'Wk 1';
-        }
-        $course_badge = $short_course . ' &middot; ' . $week_label;
+            $week_num = get_post_meta( $class_id, '_gh_week_number', true );
+            if ( preg_match( '/\b(\d+)\b/', $week_num, $m ) ) {
+                $week_label = 'Wk ' . $m[1];
+            } else {
+                $week_label = $week_num ? $week_num : 'Wk 1';
+            }
+            $course_badge = $short_course . ' &middot; ' . $week_label;
 
-        $topic_meta = get_post_meta( $class_id, '_gh_topic', true );
-        if ( $topic_meta ) {
-            $class_topic = $topic_meta;
-        }
+            $topic_meta = get_post_meta( $class_id, '_gh_topic', true );
+            if ( $topic_meta ) {
+                $class_topic = $topic_meta;
+            }
 
-        $date_meta = get_post_meta( $class_id, '_gh_class_date', true );
-        $date_str  = $date_meta ? date_i18n( 'D j M', strtotime( $date_meta ) ) : date_i18n( 'D j M' );
-        $duration  = get_post_meta( $class_id, '_gh_duration_minutes', true );
-        $dur_str   = $duration ? $duration . ' mins' : '90 mins';
+            $date_meta = get_post_meta( $class_id, '_gh_class_date', true );
+            $date_str  = $date_meta ? date_i18n( 'D j M', strtotime( $date_meta ) ) : date_i18n( 'D j M' );
+            $duration  = get_post_meta( $class_id, '_gh_duration_minutes', true );
+            $dur_str   = $duration ? $duration . ' mins' : '90 mins';
 
-        $author_id = $class_post->post_author;
-        $author_name = get_the_author_meta( 'display_name', $author_id );
-        if ( ! $author_name ) {
-            $author_name = 'Tutor';
-        }
+            $author_id = $class_post->post_author;
+            $author_name = get_the_author_meta( 'display_name', $author_id );
+            if ( ! $author_name ) {
+                $author_name = 'Tutor';
+            }
 
-        $class_details = sprintf( '%s &middot; %s &middot; Tutor %s', $date_str, $dur_str, $author_name );
-        $stored_mode   = get_post_meta( $class_id, '_gh_mode', true );
-        if ( $stored_mode ) {
-            $class_mode = $stored_mode;
+            $class_details = sprintf( '%s &middot; %s &middot; Tutor %s', $date_str, $dur_str, $author_name );
+            $stored_mode   = get_post_meta( $class_id, '_gh_mode', true );
+            if ( $stored_mode ) {
+                $class_mode = $stored_mode;
+            }
+        } elseif ( 'courses' === $class_post->post_type ) {
+            // $class_id is course ID directly: resolve course details & latest logged class
+            $course_id    = $class_id;
+            $course_title = $class_post->post_title;
+            $short_course = strlen( $course_title ) > 15 ? substr( $course_title, 0, 14 ) . '...' : $course_title;
+            $course_badge = $short_course . ' &middot; Active Session';
+            $class_topic  = sprintf( __( 'Live Class Attendance &middot; %s', 'growth-hub' ), $course_title );
+
+            $latest = get_posts( array(
+                'post_type'   => 'gh_class_log',
+                'meta_key'    => '_gh_course_id',
+                'meta_value'  => $course_id,
+                'numberposts' => 1,
+                'orderby'     => 'date',
+                'order'       => 'DESC',
+            ) );
+            if ( ! empty( $latest ) ) {
+                $active_log = $latest[0];
+                $topic_meta = get_post_meta( $active_log->ID, '_gh_topic', true );
+                if ( $topic_meta ) {
+                    $class_topic = $topic_meta;
+                }
+                $week_num = get_post_meta( $active_log->ID, '_gh_week_number', true );
+                $week_label = $week_num ? ( preg_match( '/\b(\d+)\b/', $week_num, $m ) ? 'Wk ' . $m[1] : $week_num ) : 'Active';
+                $course_badge = $short_course . ' &middot; ' . $week_label;
+
+                $date_meta = get_post_meta( $active_log->ID, '_gh_class_date', true );
+                $date_str  = $date_meta ? date_i18n( 'D j M', strtotime( $date_meta ) ) : date_i18n( 'D j M' );
+                $duration  = get_post_meta( $active_log->ID, '_gh_duration_minutes', true );
+                $dur_str   = $duration ? $duration . ' mins' : '90 mins';
+                $author_name = get_the_author_meta( 'display_name', $active_log->post_author );
+                $class_details = sprintf( '%s &middot; %s &middot; Tutor %s', $date_str, $dur_str, $author_name ? $author_name : 'Tutor' );
+            } else {
+                $class_details = sprintf( '%s &middot; Live Classroom Check-in', date_i18n( 'D j M' ) );
+            }
         }
     }
 }
@@ -82,20 +121,79 @@ $checkin_url = add_query_arg( array(
     'step'     => 'physical',
 ), home_url( '/check-in/' ) );
 
+// Check if current user has already checked into this session
+$already_checked_in = false;
+$active_session_id = ! empty( $active_log ) ? $active_log->ID : $class_id;
+if ( $user_id && $active_session_id ) {
+    if ( get_user_meta( $user_id, '_gh_checked_in_log_' . $active_session_id, true ) ) {
+        $already_checked_in = true;
+    } else {
+        $attendee_list = get_post_meta( $active_session_id, '_gh_attendees', true );
+        if ( is_array( $attendee_list ) && ( in_array( $user_id, $attendee_list, false ) || in_array( (string) $user_id, $attendee_list, true ) ) ) {
+            $already_checked_in = true;
+        }
+    }
+}
+
+// Check if this class session is closed by the tutor
+$is_session_closed = false;
+if ( $active_session_id ) {
+    $sess_status = get_post_meta( $active_session_id, '_gh_checkin_status', true );
+    if ( 'closed' === $sess_status ) {
+        $is_session_closed = true;
+    }
+}
+
 $nonce = wp_create_nonce( 'gh_checkin_nonce' );
 $ajax_url = admin_url( 'admin-ajax.php' );
+
+// Check if current user is enrolled in this course
+$is_user_enrolled_in_course = true;
+if ( $user_id && $course_id && ! current_user_can( 'administrator' ) ) {
+    global $wpdb;
+    $is_enrolled = false;
+    if ( function_exists( 'tutor_utils' ) && method_exists( tutor_utils(), 'is_enrolled' ) ) {
+        $is_enrolled = (bool) tutor_utils()->is_enrolled( $course_id, $user_id );
+    }
+    if ( ! $is_enrolled && isset( $wpdb->posts ) ) {
+        $is_enrolled = (bool) $wpdb->get_var( $wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'tutor_enrolled' AND post_author = %d AND post_parent = %d AND post_status = 'completed' LIMIT 1",
+            $user_id,
+            $course_id
+        ) );
+    }
+    if ( ! $is_enrolled && isset( $wpdb->prefix ) ) {
+        $tutor_tbl = $wpdb->prefix . 'tutor_enrolments';
+        if ( $wpdb->get_var( "SHOW TABLES LIKE '{$tutor_tbl}'" ) ) {
+            $is_enrolled = (bool) $wpdb->get_var( $wpdb->prepare(
+                "SELECT enrolment_id FROM {$tutor_tbl} WHERE user_id = %d AND course_id = %d AND status = 'completed' LIMIT 1",
+                $user_id,
+                $course_id
+            ) );
+        }
+    }
+    if ( ! $is_enrolled ) {
+        $fl_paid = (int) get_user_meta( $user_id, '_gh_fl_weeks_paid_' . $course_id, true );
+        if ( $fl_paid > 0 || get_user_meta( $user_id, '_tutor_course_' . $course_id . '_enrolled', true ) || get_user_meta( $user_id, '_gh_fl_payment_log_' . $course_id, true ) ) {
+            $is_enrolled = true;
+        }
+    }
+    $is_user_enrolled_in_course = $is_enrolled;
+}
+
 ?>
 
 <div class="gh-checkin-wrapper">
     <!-- Screen View Selector for Testing & Navigation -->
     <?php if ( isset( $_GET['preview_steps'] ) || isset( $_GET['dev'] ) ) : ?>
         <div class="gh-screen-nav-bar">
-        <span class="gh-screen-nav-label"><?php esc_html_e( 'Preview Screen:', 'growth-hub' ); ?></span>
-        <button type="button" class="gh-screen-nav-btn <?php echo 'physical' === $class_mode ? 'active' : ''; ?>" onclick="ghSwitchScreen('screen-4a')">4a Physical</button>
-        <button type="button" class="gh-screen-nav-btn <?php echo 'virtual' === $class_mode ? 'active' : ''; ?>" onclick="ghSwitchScreen('screen-4b')">4b Virtual</button>
-        <button type="button" class="gh-screen-nav-btn" onclick="ghSwitchScreen('screen-4c')">4c Pulse</button>
-        <button type="button" class="gh-screen-nav-btn" onclick="ghSwitchScreen('screen-4d')">4d Confirmed</button>
-    </div>
+            <span class="gh-screen-nav-label"><?php esc_html_e( 'Preview Screen:', 'growth-hub' ); ?></span>
+            <button type="button" class="gh-screen-nav-btn <?php echo 'physical' === $class_mode ? 'active' : ''; ?>" onclick="ghSwitchScreen('screen-4a')">4a Physical</button>
+            <button type="button" class="gh-screen-nav-btn <?php echo 'virtual' === $class_mode ? 'active' : ''; ?>" onclick="ghSwitchScreen('screen-4b')">4b Virtual</button>
+            <button type="button" class="gh-screen-nav-btn" onclick="ghSwitchScreen('screen-4c')">4c Pulse</button>
+            <button type="button" class="gh-screen-nav-btn" onclick="ghSwitchScreen('screen-4d')">4d Confirmed</button>
+        </div>
+    <?php endif; ?>
 
     <!-- Mobile Card Canvas (Matches Figma Dimensions) -->
     <div class="gh-mobile-card">
@@ -182,20 +280,49 @@ $ajax_url = admin_url( 'admin-ajax.php' );
                 <?php esc_html_e( 'Scan the code shown by your tutor or hub manager, or tap the button below.', 'growth-hub' ); ?>
             </p>
 
-            <?php if ( is_user_logged_in() ) : ?>
+            <?php if ( ! $is_user_enrolled_in_course ) : ?>
+                <div style="background:#FFF1F2; border:1.5px solid #FECDD3; border-radius:14px; padding:18px 16px; margin-bottom:14px; text-align:center;">
+                    <div style="font-size:26px; margin-bottom:4px;">🚫</div>
+                    <div style="color:#9F1239; font-size:14px; font-weight:700;"><?php esc_html_e( 'Course Enrollment Required', 'growth-hub' ); ?></div>
+                    <div style="font-size:12px; color:#4B5563; margin-top:4px; line-height:1.4;">
+                        <?php printf( esc_html__( 'You are not enrolled in "%s". Attendance check-in is restricted to students who have purchased or enrolled in this course.', 'growth-hub' ), esc_html( $course_title ) ); ?>
+                    </div>
+                    <div style="margin-top:12px;">
+                        <a href="<?php echo esc_url( function_exists( 'gh_portal_dashboard_url' ) ? gh_portal_dashboard_url( 'my-courses' ) : home_url( '/dashboard/?tab=my-courses' ) ); ?>" class="gh-btn-primary-purple" style="display:inline-block; font-size:12.5px; padding:8px 14px; text-decoration:none;">
+                            <?php esc_html_e( 'View My Enrolled Courses', 'growth-hub' ); ?> &rarr;
+                        </a>
+                    </div>
+                </div>
+            <?php elseif ( $is_session_closed ) : ?>
+                <div style="background:#FFF1F2; border:1.5px solid #FECDD3; border-radius:14px; padding:18px 16px; margin-bottom:14px; text-align:center;">
+                    <div style="font-size:26px; margin-bottom:4px;">🔒</div>
+                    <div style="color:#9F1239; font-size:14px; font-weight:700;"><?php esc_html_e( 'Attendance Check-in Closed', 'growth-hub' ); ?></div>
+                    <div style="font-size:12px; color:#4B5563; margin-top:4px; line-height:1.4;"><?php esc_html_e( 'Check-in for this class session has been closed by your tutor. If you were present, please speak with your tutor.', 'growth-hub' ); ?></div>
+                </div>
+            <?php elseif ( $already_checked_in ) : ?>
+                <div style="background:#E8F5E9; border:1px solid #C8E6C9; border-radius:12px; padding:12px 14px; margin-bottom:14px; text-align:center;">
+                    <div style="color:#2E7D32; font-size:13px; font-weight:700;">&#10003; <?php esc_html_e( 'You have already checked into this class!', 'growth-hub' ); ?></div>
+                    <div style="font-size:11.5px; color:#4B5563; margin-top:2px;"><?php esc_html_e( 'Your attendance is already safely recorded.', 'growth-hub' ); ?></div>
+                </div>
+                <button type="button" class="gh-btn-primary-purple" onclick="ghSwitchScreen('screen-4c')">
+                    <?php esc_html_e( 'Leave Class Feedback &rarr;', 'growth-hub' ); ?>
+                </button>
+            <?php elseif ( is_user_logged_in() ) : ?>
                 <div style="font-size:11.5px; color:#2E7D32; margin-bottom:12px; font-weight:600; text-align:center;">
                     &#10003; <?php echo esc_html( sprintf( __( 'Identified as: %s', 'growth-hub' ), wp_get_current_user()->display_name ) ); ?>
                 </div>
+                <button type="button" class="gh-btn-primary-purple" onclick="ghSubmitCheckin('physical')">
+                    <?php esc_html_e( 'I am in class', 'growth-hub' ); ?>
+                </button>
             <?php else : ?>
                 <div style="margin-bottom:12px; text-align:left;">
                     <label style="font-size:11px; font-weight:700; color:#4B5563; display:block; margin-bottom:4px;"><?php esc_html_e( 'STUDENT EMAIL OR USERNAME', 'growth-hub' ); ?></label>
                     <input type="text" id="gh-physical-ident-input" class="gh-input-field" placeholder="<?php esc_attr_e( 'e.g. yourname@student.com', 'growth-hub' ); ?>">
                 </div>
+                <button type="button" class="gh-btn-primary-purple" onclick="ghSubmitCheckin('physical')">
+                    <?php esc_html_e( 'I am in class', 'growth-hub' ); ?>
+                </button>
             <?php endif; ?>
-
-            <button type="button" class="gh-btn-primary-purple" onclick="ghSubmitCheckin('physical')">
-                <?php esc_html_e( 'I am in class', 'growth-hub' ); ?>
-            </button>
 
             <a href="javascript:void(0)" class="gh-link-absence" onclick="ghToggleAbsenceModal(true)">
                 <?php esc_html_e( 'Not in class today? Tell us why', 'growth-hub' ); ?>
@@ -229,9 +356,19 @@ $ajax_url = admin_url( 'admin-ajax.php' );
                 <input type="text" id="gh-diff-name-input" class="gh-input-field" placeholder="<?php esc_attr_e( 'e.g. Adeleye Shina (Phone)', 'growth-hub' ); ?>">
             </div>
 
-            <button type="button" class="gh-btn-primary-purple" onclick="ghSubmitCheckin('virtual')">
-                <?php esc_html_e( 'Confirm I attended', 'growth-hub' ); ?>
-            </button>
+            <?php if ( ! $is_user_enrolled_in_course ) : ?>
+                <div style="background:#FFF1F2; border:1.5px solid #FECDD3; border-radius:14px; padding:14px 16px; margin-bottom:14px; text-align:center;">
+                    <div style="color:#9F1239; font-size:13px; font-weight:700;"><?php esc_html_e( 'Enrollment Required', 'growth-hub' ); ?></div>
+                    <div style="font-size:11.5px; color:#4B5563; margin-top:2px;">
+                        <?php printf( esc_html__( 'You are not enrolled in "%s".', 'growth-hub' ), esc_html( $course_title ) ); ?>
+                    </div>
+                </div>
+            <?php else : ?>
+                <button type="button" class="gh-btn-primary-purple" onclick="ghSubmitCheckin('virtual')">
+                    <?php esc_html_e( 'Confirm I attended', 'growth-hub' ); ?>
+                </button>
+            <?php endif; ?>
+            
 
             <button type="button" class="gh-btn-outline-purple" onclick="ghShowDifferentName()">
                 <?php esc_html_e( 'Join with a different name', 'growth-hub' ); ?>
@@ -305,7 +442,7 @@ $ajax_url = admin_url( 'admin-ajax.php' );
     </div>
 
     <!-- Reason Modal ("Not in class today? Tell us why") -->
-    <div class="gh-modal-overlay" id="gh-absence-modal">
+    <div class="gh-modal-overlay" id="gh-absence-modal" onclick="if(event.target===this) ghToggleAbsenceModal(false);">
         <div class="gh-modal-box">
             <h3 style="font-size:16px; font-weight:700; color:#1B1240; margin-bottom:8px; font-family:'Poppins', sans-serif;">
                 <?php esc_html_e( 'Tell us why you couldn\'t attend', 'growth-hub' ); ?>
@@ -732,6 +869,9 @@ $ajax_url = admin_url( 'admin-ajax.php' );
 }
 
 /* Modal */
+.gh-modal-overlay.active {
+    display: flex !important;
+}
 .gh-modal-overlay {
     display: none;
     position: fixed;
@@ -866,7 +1006,13 @@ function ghSubmitPulse() {
 function ghToggleAbsenceModal(show) {
     var modal = document.getElementById('gh-absence-modal');
     if (modal) {
-        modal.style.display = show ? 'flex' : 'none';
+        if (show) {
+            modal.classList.add('active');
+            modal.style.setProperty('display', 'flex', 'important');
+        } else {
+            modal.classList.remove('active');
+            modal.style.setProperty('display', 'none', 'important');
+        }
     }
 }
 

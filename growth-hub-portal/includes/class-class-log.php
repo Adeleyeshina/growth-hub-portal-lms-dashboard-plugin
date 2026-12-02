@@ -13,6 +13,12 @@ class GH_Portal_Class_Log {
         add_action( 'init', array( __CLASS__, 'register_post_type' ) );
         add_action( 'wp_ajax_gh_submit_class_log', array( __CLASS__, 'handle_ajax_submission' ) );
         add_action( 'admin_post_gh_submit_class_log', array( __CLASS__, 'handle_post_submission' ) );
+        add_action( 'wp_ajax_gh_toggle_class_attendance_status', array( __CLASS__, 'handle_toggle_attendance_status' ) );
+
+        // Custom Admin Columns for Class Logs
+        add_filter( 'manage_gh_class_log_posts_columns', array( __CLASS__, 'filter_admin_columns' ) );
+        add_action( 'manage_gh_class_log_posts_custom_column', array( __CLASS__, 'render_admin_column' ), 10, 2 );
+        add_action( 'add_meta_boxes', array( __CLASS__, 'register_metaboxes' ) );
     }
 
     public static function register_post_type() {
@@ -61,7 +67,7 @@ class GH_Portal_Class_Log {
                     'inclusive' => true,
                 ),
             ),
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'fields'         => 'ids',
         ) );
 
@@ -94,7 +100,7 @@ class GH_Portal_Class_Log {
             return get_posts( array(
                 'post_type'      => 'courses',
                 'post_status'    => 'publish',
-                'posts_per_page' => -1,
+                'posts_per_page' => 100,
                 'orderby'        => 'title',
                 'order'          => 'ASC',
             ) );
@@ -119,7 +125,7 @@ class GH_Portal_Class_Log {
         $authored = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'author'         => $user_id,
             'orderby'        => 'title',
             'order'          => 'ASC',
@@ -134,7 +140,7 @@ class GH_Portal_Class_Log {
         $assigned = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'meta_query'     => array(
                 array(
                     'key'     => '_tutor_instructor_course',
@@ -237,13 +243,192 @@ class GH_Portal_Class_Log {
 
         $redirect = wp_get_referer() ? wp_get_referer() : home_url( '/dashboard/class-log/' );
         if ( ! is_wp_error( $result ) ) {
-            $redirect = add_query_arg( 'gh_success', '1', $redirect );
+            $redirect = add_query_arg( array(
+                'gh_success'      => '1',
+                'logged_class_id' => $result,
+            ), $redirect );
         } else {
             $redirect = add_query_arg( 'gh_error', urlencode( $result->get_error_message() ), $redirect );
         }
 
         wp_safe_redirect( $redirect );
         exit;
+    }
+
+    /**
+     * Define custom admin columns for Class Logs
+     */
+    public static function filter_admin_columns( $columns ) {
+        $new_cols = array();
+        if ( isset( $columns['cb'] ) ) {
+            $new_cols['cb'] = $columns['cb'];
+        }
+        $new_cols['title']       = __( 'Topic Covered', 'growth-hub' );
+        $new_cols['course']      = __( 'Course', 'growth-hub' );
+        $new_cols['week']        = __( 'Week', 'growth-hub' );
+        $new_cols['mode']        = __( 'Mode', 'growth-hub' );
+        $new_cols['class_date']  = __( 'Class Date', 'growth-hub' );
+        $new_cols['attendees']   = __( 'Checked In', 'growth-hub' );
+        $new_cols['author']      = __( 'Tutor', 'growth-hub' );
+        if ( isset( $columns['date'] ) ) {
+            $new_cols['date'] = $columns['date'];
+        }
+        return $new_cols;
+    }
+
+    /**
+     * Render custom admin columns for Class Logs
+     */
+    public static function render_admin_column( $column, $post_id ) {
+        switch ( $column ) {
+            case 'course':
+                $course_id = get_post_meta( $post_id, '_gh_course_id', true );
+                echo $course_id ? esc_html( get_the_title( $course_id ) ) : '&mdash;';
+                break;
+            case 'week':
+                $week = get_post_meta( $post_id, '_gh_week_number', true );
+                echo $week ? esc_html( $week ) : '&mdash;';
+                break;
+            case 'mode':
+                $mode = get_post_meta( $post_id, '_gh_mode', true );
+                $badge_color = 'virtual' === $mode ? '#10B981' : '#632FD1';
+                echo '<span style="display:inline-block; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:600; color:#fff; background:' . esc_attr( $badge_color ) . ';">' . esc_html( ucfirst( $mode ? $mode : 'physical' ) ) . '</span>';
+                break;
+            case 'class_date':
+                $date = get_post_meta( $post_id, '_gh_class_date', true );
+                $duration = get_post_meta( $post_id, '_gh_duration_minutes', true );
+                echo esc_html( $date ? date_i18n( 'M j, Y', strtotime( $date ) ) : '&mdash;' );
+                if ( $duration ) {
+                    echo ' <span style="color:#6B7280; font-size:11px;">(' . esc_html( $duration ) . 'm)</span>';
+                }
+                break;
+            case 'attendees':
+                $count = (int) get_post_meta( $post_id, '_gh_attendance_count', true );
+                $details = get_post_meta( $post_id, '_gh_attendees_details', true );
+                $attendees = get_post_meta( $post_id, '_gh_attendees', true );
+                $actual_count = ! empty( $details ) ? count( $details ) : ( ! empty( $attendees ) ? count( $attendees ) : $count );
+                echo '<strong style="color:#1B1240;">' . esc_html( $actual_count ) . '</strong> ' . esc_html__( 'learner(s)', 'growth-hub' );
+                if ( ! empty( $details ) && is_array( $details ) ) {
+                    $names = array_slice( wp_list_pluck( $details, 'name' ), 0, 3 );
+                    echo '<br><span style="font-size:11px; color:#6B7280;">' . esc_html( implode( ', ', $names ) );
+                    if ( count( $details ) > 3 ) {
+                        echo ' ' . sprintf( esc_html__( '+%d more', 'growth-hub' ), count( $details ) - 3 );
+                    }
+                    echo '</span>';
+                } elseif ( ! empty( $attendees ) && is_array( $attendees ) ) {
+                    $names = array();
+                    foreach ( array_slice( $attendees, 0, 3 ) as $att_id ) {
+                        if ( is_numeric( $att_id ) ) {
+                            $u = get_userdata( $att_id );
+                            $names[] = $u ? $u->display_name : 'Student #' . $att_id;
+                        } else {
+                            $names[] = $att_id;
+                        }
+                    }
+                    echo '<br><span style="font-size:11px; color:#6B7280;">' . esc_html( implode( ', ', $names ) ) . '</span>';
+                }
+                break;
+        }
+    }
+
+    /**
+     * Register attendance metabox in Class Log edit screen
+     */
+    public static function register_metaboxes() {
+        add_meta_box(
+            'gh_class_log_attendees_box',
+            __( 'Checked-in Learners & Attendance Record', 'growth-hub' ),
+            array( __CLASS__, 'render_attendees_metabox' ),
+            'gh_class_log',
+            'normal',
+            'high'
+        );
+    }
+
+    /**
+     * Render attendance metabox in Class Log edit screen
+     */
+    public static function render_attendees_metabox( $post ) {
+        $details = get_post_meta( $post->ID, '_gh_attendees_details', true );
+        $attendees = get_post_meta( $post->ID, '_gh_attendees', true );
+
+        if ( empty( $details ) && empty( $attendees ) ) {
+            echo '<p style="color:#6B7280; padding:10px 0;">' . esc_html__( 'No learners have checked in for this session yet.', 'growth-hub' ) . '</p>';
+            return;
+        }
+
+        echo '<table class="widefat striped" style="margin-top:8px;">';
+        echo '<thead><tr><th>' . esc_html__( 'Learner Name', 'growth-hub' ) . '</th><th>' . esc_html__( 'Email / User ID', 'growth-hub' ) . '</th><th>' . esc_html__( 'Check-in Mode', 'growth-hub' ) . '</th><th>' . esc_html__( 'Timestamp', 'growth-hub' ) . '</th></tr></thead><tbody>';
+
+        if ( ! empty( $details ) && is_array( $details ) ) {
+            foreach ( $details as $row ) {
+                echo '<tr>';
+                echo '<td><strong>' . esc_html( $row['name'] ) . '</strong></td>';
+                echo '<td>' . esc_html( ! empty( $row['email'] ) ? $row['email'] : ( ! empty( $row['user_id'] ) ? 'ID #' . $row['user_id'] : '&mdash;' ) ) . '</td>';
+                echo '<td><span style="display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; color:#fff; background:' . ( 'virtual' === $row['mode'] ? '#10B981' : '#632FD1' ) . ';">' . esc_html( ucfirst( $row['mode'] ) ) . '</span></td>';
+                echo '<td>' . esc_html( ! empty( $row['time'] ) ? date_i18n( 'M j, Y H:i', strtotime( $row['time'] ) ) : '&mdash;' ) . '</td>';
+                echo '</tr>';
+            }
+        } elseif ( ! empty( $attendees ) && is_array( $attendees ) ) {
+            foreach ( $attendees as $att_id ) {
+                $name = 'Guest';
+                $email = '&mdash;';
+                if ( is_numeric( $att_id ) ) {
+                    $u = get_userdata( $att_id );
+                    if ( $u ) {
+                        $name = $u->display_name;
+                        $email = $u->user_email;
+                    }
+                } else {
+                    $name = $att_id;
+                }
+                echo '<tr>';
+                echo '<td><strong>' . esc_html( $name ) . '</strong></td>';
+                echo '<td>' . esc_html( $email ) . '</td>';
+                echo '<td>' . esc_html__( 'Physical / QR', 'growth-hub' ) . '</td>';
+                echo '<td>&mdash;</td>';
+                echo '</tr>';
+            }
+        }
+        echo '</tbody></table>';
+    }
+
+    /**
+     * AJAX handler to toggle Class Attendance open / closed
+     */
+    public static function handle_toggle_attendance_status() {
+        check_ajax_referer( 'gh_class_log_action', 'nonce' );
+
+        $log_id = isset( $_POST['log_id'] ) ? absint( $_POST['log_id'] ) : 0;
+        if ( ! $log_id ) {
+            wp_send_json_error( array( 'message' => __( 'Invalid class log ID.', 'growth-hub' ) ) );
+        }
+
+        $log_post = get_post( $log_id );
+        if ( ! $log_post || 'gh_class_log' !== $log_post->post_type ) {
+            wp_send_json_error( array( 'message' => __( 'Class session not found.', 'growth-hub' ) ) );
+        }
+
+        $user_id = get_current_user_id();
+        if ( ! current_user_can( 'administrator' ) && (int) $log_post->post_author !== $user_id ) {
+            wp_send_json_error( array( 'message' => __( 'You do not have permission to manage this class session.', 'growth-hub' ) ) );
+        }
+
+        $current_status = get_post_meta( $log_id, '_gh_checkin_status', true );
+        $new_status = ( 'closed' === $current_status ) ? 'open' : 'closed';
+        update_post_meta( $log_id, '_gh_checkin_status', $new_status );
+
+        $course_id = get_post_meta( $log_id, '_gh_course_id', true );
+        if ( $course_id ) {
+            update_post_meta( $course_id, '_gh_checkin_status', $new_status );
+        }
+
+        wp_send_json_success( array(
+            'new_status' => $new_status,
+            'message'    => ( 'closed' === $new_status ) 
+                ? __( 'Attendance check-in is now CLOSED. Learners cannot check in with this link anymore.', 'growth-hub' )
+                : __( 'Attendance check-in is now RE-OPENED for learners.', 'growth-hub' ),
+        ) );
     }
 }
 

@@ -61,7 +61,7 @@ if ( ! $is_manager_view ) {
         $is_student_view = false;
     } elseif ( ! $is_admin && ! $is_tutor ) {
         $is_student_view = true;
-    } elseif ( in_array( $current_endpoint, array( 'weekly-check-in', 'weekly-checkin', 'student-dashboard', 'assignments', 'talent-profile' ), true ) ) {
+    } elseif ( in_array( $current_endpoint, array( 'weekly-check-in', 'weekly-checkin', 'student-dashboard', 'assignments', 'talent-profile', 'purchase_history', 'purchase-history', 'student-payments' ), true ) ) {
         $is_student_view = true;
     }
 }

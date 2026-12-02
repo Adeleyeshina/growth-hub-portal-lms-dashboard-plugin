@@ -51,7 +51,7 @@ if ( $is_admin && ! $selected_instructor ) {
     $courses_raw = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => $statuses,
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'orderby'        => 'date',
         'order'          => 'DESC',
     ) );
@@ -78,7 +78,7 @@ if ( $is_admin && ! $selected_instructor ) {
     $authored = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => $statuses,
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'author'         => $target_tutor_id,
         'orderby'        => 'date',
         'order'          => 'DESC',
@@ -93,7 +93,7 @@ if ( $is_admin && ! $selected_instructor ) {
     $assigned = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => $statuses,
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'meta_query'     => array(
             array(
                 'key'     => '_tutor_instructor_course',

@@ -27,14 +27,14 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
     $courses = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => 'publish',
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'author'         => $user_id,
     ) );
     if ( empty( $courses ) ) {
         $courses = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
         ) );
     }
 }
@@ -60,7 +60,7 @@ if ( post_type_exists( 'tutor_zoom_meeting' ) ) {
     $zoom_args = array(
         'post_type'      => 'tutor_zoom_meeting',
         'post_status'    => array( 'publish', 'draft' ),
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
     );
     if ( ! current_user_can( 'administrator' ) ) {
         $zoom_args['author'] = $user_id;
@@ -535,6 +535,9 @@ select.gh-custom-select {
     z-index: 99999;
     padding: 20px;
     box-sizing: border-box;
+}
+.gh-modal-overlay.active {
+    display: flex !important;
 }
 
 .gh-modal-box {
@@ -1079,7 +1082,7 @@ select.gh-custom-select {
 </div>
 
 <!-- Modal: Schedule Live Class -->
-<div class="gh-modal-overlay" id="ghScheduleModal">
+<div class="gh-modal-overlay" id="ghScheduleModal" onclick="if(event.target===this) ghCloseScheduleModal();">
     <div class="gh-modal-box">
         <div class="gh-modal-header">
             <h2><?php esc_html_e( 'Schedule a Live Class', 'growth-hub' ); ?></h2>
@@ -1161,11 +1164,19 @@ select.gh-custom-select {
 
 <script>
 function ghOpenScheduleModal() {
-    document.getElementById('ghScheduleModal').style.display = 'flex';
+    var modal = document.getElementById('ghScheduleModal');
+    if (modal) {
+        modal.classList.add('active');
+        modal.style.setProperty('display', 'flex', 'important');
+    }
 }
 
 function ghCloseScheduleModal() {
-    document.getElementById('ghScheduleModal').style.display = 'none';
+    var modal = document.getElementById('ghScheduleModal');
+    if (modal) {
+        modal.classList.remove('active');
+        modal.style.setProperty('display', 'none', 'important');
+    }
 }
 
 function ghSelectPlatform(platform) {
@@ -1243,37 +1254,49 @@ function ghSaveLiveClass(e) {
 }
 
 function ghDeleteLiveClass(id) {
-    ghConfirm(
-        'Remove Live Class?',
-        'Are you sure you want to remove this scheduled session? This cannot be undone.',
-        function() {
-            var card = document.getElementById('card_' + id);
-            if (card) {
-                card.style.opacity = '0.3';
-                card.style.pointerEvents = 'none';
-            }
+    var doDelete = function() {
+        var card = document.getElementById('card_' + id);
+        if (card) {
+            card.style.opacity = '0.3';
+            card.style.pointerEvents = 'none';
+        }
 
-            var ajaxEndpoint = (typeof ghPortalData !== 'undefined' && ghPortalData.ajax_url) ? ghPortalData.ajax_url : (typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>');
-            var fd = new FormData();
-            fd.append('action', 'gh_delete_live_class');
-            fd.append('class_id', id);
+        var ajaxEndpoint = (typeof ghPortalData !== 'undefined' && ghPortalData.ajax_url) ? ghPortalData.ajax_url : (typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>');
+        var fd = new FormData();
+        fd.append('action', 'gh_delete_live_class');
+        fd.append('class_id', id);
 
-            fetch(ajaxEndpoint, { method: 'POST', body: fd })
-                .then(function() {
-                    setTimeout(function() {
-                        if (card) card.remove();
-                        ghToast('Live class removed', 'info');
-                        // If no cards left, reload to show empty state
-                        var remaining = document.querySelectorAll('.gh-live-card');
-                        if (!remaining || remaining.length <= 1) {
-                            setTimeout(function() { window.location.reload(); }, 500);
-                        }
-                    }, 300);
-                });
-        },
-        'Remove',
-        true
-    );
+        fetch(ajaxEndpoint, { method: 'POST', body: fd })
+            .then(function() {
+                setTimeout(function() {
+                    if (card) card.remove();
+                    ghToast('Live class removed', 'info');
+                    var remaining = document.querySelectorAll('.gh-live-card');
+                    if (!remaining || remaining.length <= 1) {
+                        setTimeout(function() { window.location.reload(); }, 500);
+                    }
+                }, 300);
+            })
+            .catch(function() {
+                if (card) {
+                    card.style.opacity = '1';
+                    card.style.pointerEvents = 'auto';
+                }
+                ghToast('Error removing live class', 'danger');
+            });
+    };
+
+    if (typeof ghConfirm === 'function') {
+        ghConfirm(
+            'Remove Live Class?',
+            'Are you sure you want to remove this scheduled session? This cannot be undone.',
+            doDelete,
+            'Remove',
+            true
+        );
+    } else if (confirm('Are you sure you want to remove this scheduled session? This cannot be undone.')) {
+        doDelete();
+    }
 }
 
 // Custom Floating Toast Notification System
@@ -1333,12 +1356,16 @@ function ghConfirm(title, desc, onConfirm, confirmText, isDanger) {
         var iconWrap = document.getElementById('gh-confirm-icon');
         iconWrap.className = 'gh-confirm-icon-wrap ' + (isDanger ? 'gh-confirm-icon-danger' : 'gh-confirm-icon-primary');
     }
-    modal.style.display = 'flex';
+    modal.classList.add('active');
+    modal.style.setProperty('display', 'flex', 'important');
 }
 
 function ghCloseConfirmModal() {
     var modal = document.getElementById('gh-confirm-modal');
-    if (modal) modal.style.display = 'none';
+    if (modal) {
+        modal.classList.remove('active');
+        modal.style.setProperty('display', 'none', 'important');
+    }
     ghConfirmCallback = null;
 }
 

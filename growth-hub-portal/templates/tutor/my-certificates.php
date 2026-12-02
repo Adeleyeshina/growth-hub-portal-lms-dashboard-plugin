@@ -43,7 +43,7 @@ if ( $is_admin ) {
     $courses = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => $statuses,
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'orderby'        => 'title',
         'order'          => 'ASC',
     ) );
@@ -61,7 +61,7 @@ if ( $is_admin ) {
     $authored = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => $statuses,
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'author'         => $user_id,
     ) );
     if ( ! empty( $authored ) ) {
@@ -366,13 +366,16 @@ $completion_rate = $total_enrolled > 0 ? round( ( $count_total_certs / $total_en
                 <div class="gh-no-match-box" id="ghNoCertMatch" style="display: none;">
                     <p><?php esc_html_e( 'No certificates match your search query or selected course filter.', 'growth-hub' ); ?></p>
                 </div>
+
+                <!-- Responsive Pagination -->
+                <div id="ghCertsPagination" class="gh-pagination-wrap"></div>
             <?php endif; ?>
         </div>
 
     </div>
 
 <!-- Visual Certificate Verification Modal -->
-<div class="gh-modal-overlay" id="certModal">
+<div class="gh-modal-overlay" id="certModal" onclick="if(event.target===this) ghCloseCertModal();">
     <div class="gh-modal-card">
         <button type="button" class="gh-modal-close-btn" onclick="ghCloseCertModal()">&times;</button>
         <div class="gh-modal-header">
@@ -1039,14 +1042,16 @@ function ghOpenCertModal(cert) {
 
     const modal = document.getElementById('certModal');
     if (modal) {
-        modal.style.display = 'flex';
+        modal.classList.add('active');
+        modal.style.setProperty('display', 'flex', 'important');
     }
 }
 
 function ghCloseCertModal() {
     const modal = document.getElementById('certModal');
     if (modal) {
-        modal.style.display = 'none';
+        modal.classList.remove('active');
+        modal.style.setProperty('display', 'none', 'important');
     }
     currentSelectedCert = null;
 }
@@ -1135,20 +1140,275 @@ document.addEventListener('DOMContentLoaded', function() {
             const matchesQuery = !query || rowSearch.includes(query);
 
             if (matchesCourse && matchesQuery) {
-                row.style.display = '';
+                row.setAttribute('data-filter-hidden', 'false');
                 visibleCount++;
             } else {
-                row.style.display = 'none';
+                row.setAttribute('data-filter-hidden', 'true');
             }
         });
 
         if (noMatchBox) {
             noMatchBox.style.display = (visibleCount === 0 && rows.length > 0) ? 'block' : 'none';
         }
+
+        if (window.ghCertsPaginationObj) {
+            window.ghCertsPaginationObj.refresh();
+        }
     }
 
     if (searchInput) searchInput.addEventListener('input', filterCerts);
     if (courseFilter) courseFilter.addEventListener('change', filterCerts);
+
+    window.ghCertsPaginationObj = ghInitTablePagination({
+        tableId: 'ghCertsTable',
+        rowSelector: '.gh-cert-row',
+        containerId: 'ghCertsPagination',
+        pageSize: 10
+    });
 });
+
+function ghInitTablePagination(options) {
+    var table = document.getElementById(options.tableId);
+    var container = document.getElementById(options.containerId);
+    if (!table || !container) return null;
+
+    var pageSize = options.pageSize || 10;
+    var currentPage = 1;
+    var rows = Array.from(table.querySelectorAll(options.rowSelector || 'tbody tr'));
+
+    function render() {
+        var visibleRows = rows.filter(function(row) {
+            if (row.querySelector('td[colspan]')) return false;
+            return row.getAttribute('data-filter-hidden') !== 'true';
+        });
+
+        var totalRows = visibleRows.length;
+        var totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+
+        var startIndex = (currentPage - 1) * pageSize;
+        var endIndex = startIndex + pageSize;
+
+        visibleRows.forEach(function(row, idx) {
+            if (idx >= startIndex && idx < endIndex) {
+                row.style.display = '';
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        rows.forEach(function(row) {
+            if (visibleRows.indexOf(row) === -1 && !row.querySelector('td[colspan]')) {
+                row.style.display = 'none';
+            }
+        });
+
+        if (totalRows === 0) {
+            container.style.display = 'none';
+            return;
+        } else {
+            container.style.display = 'flex';
+        }
+
+        var numbersHtml = '';
+        var pagesToShow = [];
+
+        if (totalPages <= 7) {
+            for (var p = 1; p <= totalPages; p++) pagesToShow.push(p);
+        } else {
+            if (currentPage <= 4) {
+                for (var p = 1; p <= 5; p++) pagesToShow.push(p);
+                pagesToShow.push('...');
+                pagesToShow.push(totalPages);
+            } else if (currentPage >= totalPages - 3) {
+                pagesToShow.push(1);
+                pagesToShow.push('...');
+                for (var p = totalPages - 4; p <= totalPages; p++) pagesToShow.push(p);
+            } else {
+                pagesToShow.push(1);
+                pagesToShow.push('...');
+                for (var p = currentPage - 2; p <= currentPage + 2; p++) pagesToShow.push(p);
+                pagesToShow.push('...');
+                pagesToShow.push(totalPages);
+            }
+        }
+
+        pagesToShow.forEach(function(item) {
+            if (item === '...') {
+                numbersHtml += '<span class="gh-pg-ellipsis">...</span>';
+            } else {
+                var isActive = (item === currentPage) ? ' active' : '';
+                numbersHtml += '<button type="button" class="gh-pg-num' + isActive + '" data-page="' + item + '">' + item + '</button>';
+            }
+        });
+
+        var isPrevDisabled = (currentPage === 1) ? ' disabled' : '';
+        var isNextDisabled = (currentPage === totalPages) ? ' disabled' : '';
+
+        var html = 
+            '<div class="gh-pagination-desktop">' +
+                '<button type="button" class="gh-pg-btn gh-pg-prev"' + isPrevDisabled + '>Previous</button>' +
+                '<div class="gh-pg-numbers">' + numbersHtml + '</div>' +
+                '<button type="button" class="gh-pg-btn gh-pg-next"' + isNextDisabled + '>Next</button>' +
+            '</div>' +
+            '<div class="gh-pagination-mobile">' +
+                '<button type="button" class="gh-pg-btn gh-pg-prev"' + isPrevDisabled + '>Previous</button>' +
+                '<span class="gh-pg-mobile-text">Page ' + currentPage + ' of ' + totalPages + '</span>' +
+                '<button type="button" class="gh-pg-btn gh-pg-next"' + isNextDisabled + '>Next</button>' +
+            '</div>';
+
+        container.innerHTML = html;
+
+        container.querySelectorAll('.gh-pg-prev').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                if (currentPage > 1) {
+                    currentPage--;
+                    render();
+                }
+            });
+        });
+        container.querySelectorAll('.gh-pg-next').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                if (currentPage < totalPages) {
+                    currentPage++;
+                    render();
+                }
+            });
+        });
+        container.querySelectorAll('.gh-pg-num').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                var p = parseInt(this.getAttribute('data-page'), 10);
+                if (p && p !== currentPage) {
+                    currentPage = p;
+                    render();
+                }
+            });
+        });
+    }
+
+    render();
+
+    return {
+        refresh: function() {
+            currentPage = 1;
+            render();
+        },
+        setPage: function(p) {
+            currentPage = p;
+            render();
+        }
+    };
+}
 </script>
+
+<style>
+/* Universal Responsive Table Pagination */
+.gh-pagination-wrap {
+    display: flex !important;
+    justify-content: flex-end !important;
+    align-items: center !important;
+    padding: 16px 20px !important;
+    border-top: 1px solid #ECE8F7 !important;
+    background: #FFFFFF !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+.gh-pagination-desktop {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+.gh-pagination-mobile {
+    display: none !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+}
+.gh-pg-numbers {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+.gh-pg-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 6px 14px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    color: #4B5563 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D1D5DB !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+    transition: all 0.15s ease !important;
+    user-select: none !important;
+    line-height: 1.4 !important;
+}
+.gh-pg-btn:hover:not(:disabled) {
+    background: #F9FAFB !important;
+    border-color: #9CA3AF !important;
+    color: #111827 !important;
+}
+.gh-pg-btn:disabled {
+    color: #9CA3AF !important;
+    background: #F9FAFB !important;
+    border-color: #E5E7EB !important;
+    cursor: not-allowed !important;
+    opacity: 0.8 !important;
+}
+.gh-pg-num {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    color: #374151 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D1D5DB !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+    transition: all 0.15s ease !important;
+    user-select: none !important;
+}
+.gh-pg-num:hover:not(.active) {
+    background: #F3F4F6 !important;
+    border-color: #9CA3AF !important;
+}
+.gh-pg-num.active {
+    background: #2563EB !important;
+    border-color: #2563EB !important;
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+}
+.gh-pg-ellipsis {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 24px !important;
+    height: 34px !important;
+    color: #6B7280 !important;
+    font-size: 13px !important;
+    user-select: none !important;
+}
+.gh-pg-mobile-text {
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    color: #374151 !important;
+}
+@media (max-width: 640px) {
+    .gh-pagination-desktop {
+        display: none !important;
+    }
+    .gh-pagination-mobile {
+        display: flex !important;
+    }
+}
+</style>
 

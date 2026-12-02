@@ -41,7 +41,7 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
         $courses = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'orderby'        => 'title',
             'order'          => 'ASC',
         ) );
@@ -61,7 +61,7 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
         $authored = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
             'author'         => $user_id,
         ) );
         if ( ! empty( $authored ) ) {
@@ -111,7 +111,7 @@ if ( $course_id ) {
     $week_logs = get_posts( array(
         'post_type'      => 'gh_class_log',
         'post_status'    => 'publish',
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'meta_query'     => array(
             array(
                 'key'     => '_gh_course_id',

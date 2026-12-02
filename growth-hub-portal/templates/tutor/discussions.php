@@ -31,14 +31,14 @@ if ( class_exists( 'GH_Portal_Class_Log' ) && method_exists( 'GH_Portal_Class_Lo
     $courses = get_posts( array(
         'post_type'      => 'courses',
         'post_status'    => 'publish',
-        'posts_per_page' => -1,
+        'posts_per_page' => 100,
         'author'         => $user_id,
     ) );
     if ( empty( $courses ) ) {
         $courses = get_posts( array(
             'post_type'      => 'courses',
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
+            'posts_per_page' => 100,
         ) );
     }
 }
@@ -1013,15 +1013,14 @@ function ghSubmitReply(e, questionId, courseId) {
         }
     }
 
-    // Persist via AJAX if ajaxurl is defined
-    if (typeof ajaxurl !== 'undefined') {
-        var fd = new FormData();
-        fd.append('action', 'gh_submit_qa_reply');
-        fd.append('question_id', questionId);
-        fd.append('course_id', courseId);
-        fd.append('reply_content', replyText);
-        fetch(ajaxurl, { method: 'POST', body: fd }).catch(function(){});
-    }
+    // Persist via AJAX
+    var ajaxEndpoint = (typeof ghPortalData !== 'undefined' && ghPortalData.ajax_url) ? ghPortalData.ajax_url : (typeof ajaxurl !== 'undefined' ? ajaxurl : '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>');
+    var fd = new FormData();
+    fd.append('action', 'gh_submit_qa_reply');
+    fd.append('question_id', questionId);
+    fd.append('course_id', courseId);
+    fd.append('reply_content', replyText);
+    fetch(ajaxEndpoint, { method: 'POST', body: fd }).catch(function(){});
 
     input.value = '';
     if (typeof ghToast === 'function') {

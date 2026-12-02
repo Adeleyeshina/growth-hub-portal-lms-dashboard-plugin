@@ -8492,11 +8492,19 @@ $class_log_url = add_query_arg( 'tab', 'class-log', $dash_url );
 
 <script>
 function ghOpenScheduleModal() {
-    document.getElementById('ghScheduleModal').style.display = 'flex';
+    var modal = document.getElementById('ghScheduleModal');
+    if (modal) {
+        modal.classList.add('active');
+        modal.style.setProperty('display', 'flex', 'important');
+    }
 }
 
 function ghCloseScheduleModal() {
-    document.getElementById('ghScheduleModal').style.display = 'none';
+    var modal = document.getElementById('ghScheduleModal');
+    if (modal) {
+        modal.classList.remove('active');
+        modal.style.setProperty('display', 'none', 'important');
+    }
 }
 
 function ghSelectPlatform(platform) {
